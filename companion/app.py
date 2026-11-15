@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 from contextlib import asynccontextmanager
@@ -102,9 +103,44 @@ def _guard(request: Request) -> None:
         raise HTTPException(403, "cross-origin request refused")
 
 
+# Who may show this page in an iframe: the page itself and, by default, OCV's Trade tab
+# (http://localhost:3001 or http://127.0.0.1:3001). Without the header any website can frame the
+# dashboard and overlay it. It only says who may DISPLAY the page: the Host check and the
+# X-Companion / Origin guard above are untouched, so a framing page still cannot call this server
+# (and it must never be proxied: a proxy changes Host and Origin and every POST is refused).
+FRAME_ANCESTORS_DEFAULT = "http://localhost:3001 http://127.0.0.1:3001"
+_ORIGIN = re.compile(r"https?://(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?")
+
+
+def frame_ancestors_policy(raw: str | None) -> str:
+    """The Content-Security-Policy value of the dashboard page.
+
+    `raw` is COMPANION_FRAME_ANCESTORS: http(s) origins separated by spaces or commas. Unset or blank
+    means OCV's two origins; `none` means only the page itself may frame it. Anything that is not a
+    plain origin (a wildcard, a path, a stray directive) is dropped and logged, so a typo can only
+    narrow who may frame the page, never widen it."""
+    tokens = [t for t in re.split(r"[\s,]+", (raw or "").strip()) if t] or FRAME_ANCESTORS_DEFAULT.split()
+    origins: list[str] = []
+    if [t.strip("'\"").lower() for t in tokens] != ["none"]:
+        for tok in tokens:
+            origin = tok.lower().rstrip("/")
+            if origin == "'self'":
+                continue                                  # always allowed, added below
+            if not _ORIGIN.fullmatch(origin):
+                logging.getLogger("companion").warning(
+                    "COMPANION_FRAME_ANCESTORS: ignoring %r (expected an origin like http://localhost:3001)", tok[:60])
+            elif origin not in origins:
+                origins.append(origin)
+    return " ".join(["frame-ancestors", "'self'", *origins])
+
+
+FRAME_POLICY = frame_ancestors_policy(os.environ.get("COMPANION_FRAME_ANCESTORS"))
+
+
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store",
+                                                         "Content-Security-Policy": FRAME_POLICY})
 
 
 ICON = Path(__file__).resolve().parent.parent / "assets" / "companion.ico"

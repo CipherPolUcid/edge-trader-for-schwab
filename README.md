@@ -167,6 +167,79 @@ cp .env.example .env                                     # then put your App Key
 Every install starts empty: Edge Trader shows only what your Schwab account reports, and keeps
 nothing from anyone else.
 
+## macOS and OCV embedding
+
+This fork adds launch scripts for macOS and lets OCV (a local options research platform) show Edge
+Trader in an iframe. Edge Trader stays its own app: OCV never calls its API and never sends it an
+order, so every order is still your click inside Edge Trader.
+
+### macOS scripts
+
+`scripts/macos/` mirrors the `.bat` files. Run them from Terminal: a LaunchAgent cannot read `~/Documents`.
+
+| Script | What it does |
+|---|---|
+| `setup.sh` | Finds Python 3.11 or newer (Homebrew's `python3.12` or `3.11`; macOS's own `/usr/bin/python3` is 3.9, too old), creates `.venv`, installs `requirements.txt` (pywebview pulls in pyobjc, so allow a few minutes) and copies `.env.example` to `.env` with mode 600. Safe to run again. `EDGE_TRADER_PYTHON=/path/to/python` picks the interpreter, `PIP_INDEX_URL` points pip at a mirror. |
+| `login.sh` | Prints a warning, then runs `python -m companion.login` once you type `SIGN IN`. Read the next section first. |
+| `launch.sh` | Starts the server in the background and opens the dashboard. `--no-open` skips the browser, `--foreground` keeps it in the Terminal (Ctrl+C stops it). The port is `COMPANION_PORT` from the environment or `.env`; logs go to `data/companion.log` and `data/companion.stdout.log`. |
+| `stop.sh` | Stops the server that runs from this folder (SIGTERM, the same clean shutdown as Ctrl+C). A demo or a second install in another folder keeps running. Orders already at Schwab are not affected. |
+
+The floating Entry and Manage windows use pywebview's macOS (Cocoa) backend. They have not been tried
+on a Mac yet; the dashboard works without them.
+
+### One Schwab sign-in for EzOptions and Edge Trader
+
+`login.sh` forces a NEW Schwab consent (always with `--reauth`, otherwise when the saved sign-in is
+missing or has about an hour or less left). A new consent cancels the sign-in that other apps hold on
+the same app key; Schwab's exact behaviour here has not been verified, so treat that as certain. If
+EzOptions already runs on your key, do not sign in here: share its sign-in.
+
+1. Put `SCHWAB_ENV_FILE=/path/to/EzOptions-Schwab/.env` in Edge Trader's `.env`, or export it before
+   `launch.sh`. It fills the blank app key and secret; both apps use the same variable names.
+2. Leave `SCHWAB_TOKENS_DB` unset, so both apps read `~/.schwabdev/tokens.db`.
+
+Edge Trader never asks for a sign-in: it shows "login expiring" and stops polling about 2 hours before
+the shared one lapses, so whoever signs in again every 7 days does it for both. A shared key also
+shares Schwab's request limit and the app's Order Limit. The token file is plain text; consider
+`chmod 600 ~/.schwabdev/tokens.db`.
+
+### Framing Edge Trader inside OCV
+
+The dashboard page (`GET /` and its compact `?view=entry` and `?view=manage` layouts) is sent with
+
+```
+Content-Security-Policy: frame-ancestors 'self' http://localhost:3001 http://127.0.0.1:3001
+```
+
+so only this page and OCV's two local addresses can show it in an iframe. Without the header any
+website can frame it and overlay it. Set `COMPANION_FRAME_ANCESTORS` before starting (environment or
+`.env`) to use other origins: `http://localhost:3002 https://ocv.example`, separated by spaces or commas.
+It replaces the default list, `none` allows only the page itself, and anything that is not a plain
+`http(s)://host[:port]` origin (a wildcard, a path, another directive) is dropped with a warning on
+stderr (`launch.sh` keeps it in `data/companion.stdout.log`), so a typo can only narrow who may frame
+the page.
+
+The header only decides who may display the page. The Host check and the `X-Companion` and Origin
+guard are unchanged and no CORS is added, so a page that frames Edge Trader still cannot call its API.
+For the page that does the framing:
+
+- Open OCV at `http://localhost:3001` or `http://127.0.0.1:3001`, not under a LAN name: the ticket
+  needs a secure context (`crypto.randomUUID`) and the header names those two origins.
+- Frame Edge Trader's own address, `http://127.0.0.1:8770/` or its `?view=entry` and `?view=manage`
+  layouts, with the same host name as the OCV page (`localhost` with `localhost`). Never proxy it
+  through Next or nginx: a proxy changes Host and Origin, and every POST is refused with 403.
+- Use no `sandbox` attribute, or one that includes `allow-scripts allow-same-origin allow-forms
+  allow-modals allow-popups`. The ticket asks for confirmations with `confirm()`, which a sandbox
+  without `allow-modals` answers "no": safe, but nothing can be sent.
+- Keep the frame visible. A hidden frame turns the health light STALE and disables the order buttons
+  until fresh state arrives.
+
+### Tests
+
+The tests use fakes and never contact Schwab, but one older test (`test_server_refuses_a_foreign_host_header`)
+imports the server module, which opens the folder's own `data/companion.db`. Run `python -m pytest` in a
+scratch clone, never in the folder you trade from. `tests/test_frame_ancestors.py` uses a throwaway database.
+
 ## Updating to a new release
 
 Your data (`data/`), your keys (`.env`) and your Schwab tokens are not part of a release, so an update
