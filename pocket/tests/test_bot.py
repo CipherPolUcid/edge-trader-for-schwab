@@ -110,3 +110,27 @@ def test_stop_ends_the_live_loop_before_any_wait(tmp_path):
     clock = lambda: ts(DAY, "16:00" if len(sleeps) >= 3 else "09:40")
     out = run_live(c, DAY, poll_s=60, provider=prov, notifier=Rec(), clock=clock, sleep=sleeps.append, stop=stop)
     assert len(sleeps) == 0 and out["open"] == 0
+
+
+def test_menu_lists_the_four_commands_for_your_chat_only(monkeypatch):
+    import types
+    from pocket import bot
+    sent = {}
+
+    def fake_post(url, json=None, timeout=None):
+        sent.update(url=url, json=json)
+        return types.SimpleNamespace(status_code=200, json=lambda: {"ok": True, "result": True})
+
+    monkeypatch.setattr(bot.requests, "post", fake_post)
+    assert bot.set_menu("111:invented", "999") is True
+    assert sent["url"].endswith("/setMyCommands")
+    assert [c["command"] for c in sent["json"]["commands"]] == ["status", "scan", "live", "stop"]
+    assert sent["json"]["scope"] == {"type": "chat", "chat_id": "999"}
+
+
+def test_menu_reports_when_telegram_refuses(monkeypatch):
+    import types
+    from pocket import bot
+    monkeypatch.setattr(bot.requests, "post",
+                        lambda *a, **k: types.SimpleNamespace(status_code=400, json=lambda: {"ok": False}))
+    assert bot.set_menu("111:invented", "999") is False

@@ -21,6 +21,19 @@ from .run import LIVE_DEADLINE, next_trading_day, run_live
 from .scanner import card_text, save_watchlist, scan as find_pockets
 
 HELP = "Commands: /status, /scan, /live (then /live confirm), /stop"
+COMMANDS = [
+    {"command": "status", "description": "Live loop state, watchlist, last live events"},
+    {"command": "scan", "description": "Scan the next session and send the watchlist"},
+    {"command": "live", "description": "Start the paper live loop: send /live, then /live confirm"},
+    {"command": "stop", "description": "Stop the live loop and report its positions"},
+]
+
+
+def set_menu(tok: str, chat_id: str) -> bool:
+    """Shows the four commands in the chat's / menu. Telegram keeps them until changed."""
+    r = requests.post(f"https://api.telegram.org/bot{tok}/setMyCommands",
+                      json={"commands": COMMANDS, "scope": {"type": "chat", "chat_id": chat_id}}, timeout=10)
+    return r.status_code == 200 and r.json().get("ok") is True
 
 
 class Bot:
@@ -118,6 +131,10 @@ def run_bot(cfg: Cfg) -> None:
     if not (n.tok and n.chat):
         print("Set EDGE_TELEGRAM_TOKEN and EDGE_TELEGRAM_CHAT in .env first.")
         return
+    try:
+        print("command menu set:", set_menu(n.tok, n.chat))
+    except Exception as e:      # the menu is cosmetic: a failure never stops the bot
+        print("could not set command menu:", str(e).replace(n.tok, "<token>"))
     bot, offset = Bot(cfg, n), 0
     print("pocket bot: listening to the configured chat only (Ctrl+C to stop)")
     while True:
