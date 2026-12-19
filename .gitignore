@@ -8,6 +8,10 @@ data/
 *.db-shm
 *.log
 
+# pocket paper journals and watchlists (trade records; the selftest writes its own folder)
+pocket_data/
+pocket_data_selftest/
+
 # python
 __pycache__/
 *.pyc

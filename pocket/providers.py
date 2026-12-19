@@ -31,6 +31,13 @@ def _f(x, default=0.0) -> float:
         return default
 
 
+def _json(r) -> dict:
+    # a 429 or 401 must not read as an empty market: the caller sees the error, not a quiet tape
+    if r.status_code != 200:
+        raise RuntimeError(f"Schwab returned HTTP {r.status_code}")
+    return r.json()
+
+
 class SchwabProvider:
     """REST polling through companion.schwab (schwabdev). Read-only allowlist: no order methods."""
 
@@ -43,7 +50,7 @@ class SchwabProvider:
 
     def daily_bars(self, sym: str, n: int, day) -> pd.DataFrame:
         r = self.c.price_history(sym, periodType="year", period=1, frequencyType="daily", frequency=1)
-        df = _candles_to_df(r.json(), intraday=False)
+        df = _candles_to_df(_json(r), intraday=False)
         return df[df.index < pd.Timestamp(day)].tail(n)
 
     def intraday(self, sym: str, now: pd.Timestamp) -> pd.DataFrame:
@@ -52,7 +59,7 @@ class SchwabProvider:
             return self._cache[key]
         r = self.c.price_history(sym, periodType="day", period=1, frequencyType="minute", frequency=1,
                                  needExtendedHoursData=True)
-        df = _candles_to_df(r.json(), intraday=True)
+        df = _candles_to_df(_json(r), intraday=True)
         df = df[df.index.date == now.date()]
         df = df[df.index + pd.Timedelta(minutes=1) <= now]
         self._cache = {k: v for k, v in self._cache.items() if k[1] == key[1]}
@@ -63,7 +70,7 @@ class SchwabProvider:
         d = now.date()
         r = self.c.option_chains(sym, contractType="ALL", strikeCount=14, includeUnderlyingQuote=False,
                                  fromDate=d, toDate=d)
-        js = r.json()
+        js = _json(r)
         out = []
         for key, right in (("callExpDateMap", "C"), ("putExpDateMap", "P")):
             for _exp, strikes in (js.get(key) or {}).items():
@@ -74,10 +81,10 @@ class SchwabProvider:
         return out
 
     def option_quote(self, contract: str, now, spot: float) -> OptQuote | None:
-        js = self.c.quotes([contract]).json()
+        js = _json(self.c.quotes([contract]))
         q = (js.get(contract) or {}).get("quote")
-        if not q:
-            return None
+        if not q or q.get("bidPrice") is None:
+            return None     # unknown, not zero: a zero bid would trip the premium stop
         _, _, right, k = parse_occ(contract)
         return OptQuote(contract, k, right, _f(q.get("bidPrice")), _f(q.get("askPrice")), _f(q.get("delta")))
 

@@ -80,7 +80,7 @@ Re-check pre-market data for each armed name. Drop a side if pre-market price ha
 
 - Same-day expiry only. Names without a 0DTE chain are skipped and logged.
 - Calls for longs, puts for shorts, delta 0.35-0.55, target 0.45.
-- Spread must be at most 5% of the mid or at most $0.10. Require open interest >= 100 or volume >= 50.
+- Spread must be at most 5% of the mid or at most $0.03 (the absolute floor covers pennies-wide cheap contracts). Require open interest >= 100 or volume >= 50.
 - Limit price is mid plus the larger of $0.02 and a quarter of the spread, capped at the ask.
 - Contracts = risk dollars / (premium x 100 x premium-stop fraction). Default risk is 0.75% of equity, with a 40% premium stop.
 

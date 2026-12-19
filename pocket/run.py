@@ -51,12 +51,16 @@ def run_live(cfg: Cfg, day: date, poll_s: int = 5):
             eng.arm(cards, now)
             armed = True
         if armed and hm >= "09:31":
-            eng.tick(now)
+            try:
+                eng.tick(now)
+            except Exception as e:   # one failed poll must not end a paper session with a position open
+                j.log("error", error=str(e))
+                print("poll failed, retrying in", poll_s, "s:", e)
         if hm > cfg.flat_all and not eng.broker.positions:
             break
         time.sleep(poll_s)
     out = eng.finish(pd.Timestamp.now(tz=ET))
-    n.send(f"Session done: {out['trades']} trades, paper P&L ${out['pnl']}")
+    n.send(f"Session done: {out['trades']} trades, paper P&L ${out['pnl']}, {out['open']} unpriced open")
     return out
 
 
@@ -71,8 +75,10 @@ def main():
     day = date.fromisoformat(a.date) if a.date else next_trading_day()
     if a.cmd == "selftest":
         day = date(2026, 12, 21)
-        cfg.universe, cfg.data_dir = ["XYZ"], "pocket_data_selftest"
+        # a fresh folder per run: the journal opens in append mode, so a fixed path would pile up runs
+        cfg.universe, cfg.data_dir = ["XYZ"], f"pocket_data_selftest/{datetime.now():%Y%m%d-%H%M%S}"
         out = run_replay(FrameProvider(synthetic_frames(day), cfg), cfg, day, tag="selftest")
+        print("journal:", f"{cfg.data_dir}/journal/{day}_selftest.jsonl")
         print(json.dumps(out, indent=2, default=str))
     elif a.cmd == "scan":
         prov = SchwabProvider(cfg)

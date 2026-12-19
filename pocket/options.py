@@ -60,7 +60,8 @@ def select(chain: list[OptQuote], sgn: int, cfg: Cfg) -> tuple[OptQuote | None, 
         dl = abs(o.delta)
         if not (cfg.delta_lo <= dl <= cfg.delta_hi):
             continue
-        if o.spread > max(cfg.max_spread_abs, 0) and o.spread / max(o.mid, 0.01) * 100 > cfg.max_spread_pct:
+        pct = o.spread / max(o.mid, 0.01) * 100
+        if pct > cfg.max_spread_pct and o.spread > cfg.spread_floor_abs:
             continue
         if o.oi < cfg.min_oi and o.volume < cfg.min_opt_volume:
             continue

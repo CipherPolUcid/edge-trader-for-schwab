@@ -44,7 +44,7 @@ class Cfg:
     delta_hi: float = 0.55
     delta_target: float = 0.45
     max_spread_pct: float = 5.0
-    max_spread_abs: float = 0.10
+    spread_floor_abs: float = 0.03            # pennies-wide cheap contracts pass even when the % is wide
     min_oi: int = 100
     min_opt_volume: int = 50
     limit_offset: float = 0.02

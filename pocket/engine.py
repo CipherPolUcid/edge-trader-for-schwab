@@ -116,11 +116,15 @@ class Engine:
     def finish(self, now: pd.Timestamp) -> dict:
         for pos in list(self.broker.positions):
             df = self.p.intraday(pos.sym, now)
-            q = self.p.option_quote(pos.contract, now, float(df["close"].iloc[-1]))
+            q = self.p.option_quote(pos.contract, now, float(df["close"].iloc[-1])) if len(df) else None
+            if q is None:
+                # unknown is not zero: leave it open and say so, rather than book an invented exit
+                self.j.log("unpriced", contract=pos.contract, reason="no quote at session end")
+                continue
             rec = self.broker.close(pos, self.broker.sell(q), now, "end of session")
             self.risk.record(rec["pnl"])
             self.j.log("exit", **rec)
         tot = sum(t["pnl"] for t in self.broker.closed)
-        out = dict(trades=len(self.broker.closed), pnl=round(tot, 2), detail=self.broker.closed)
-        self.j.log("summary", trades=out["trades"], pnl=out["pnl"])
+        out = dict(trades=len(self.broker.closed), pnl=round(tot, 2), open=len(self.broker.positions), detail=self.broker.closed)
+        self.j.log("summary", trades=out["trades"], pnl=out["pnl"], open=out["open"])
         return out
