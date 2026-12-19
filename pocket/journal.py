@@ -19,11 +19,11 @@ class Journal:
 
 
 class Notifier:
-    """Telegram alerts if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set; otherwise prints."""
+    """Telegram alerts if EDGE_TELEGRAM_TOKEN and EDGE_TELEGRAM_CHAT are set (the names companion/watch uses); otherwise prints."""
 
     def __init__(self):
-        self.tok = os.environ.get("TELEGRAM_BOT_TOKEN")
-        self.chat = os.environ.get("TELEGRAM_CHAT_ID")
+        self.tok = os.environ.get("EDGE_TELEGRAM_TOKEN")
+        self.chat = os.environ.get("EDGE_TELEGRAM_CHAT")
 
     def send(self, text: str):
         print(text)
@@ -33,5 +33,5 @@ class Notifier:
             import requests
             requests.post(f"https://api.telegram.org/bot{self.tok}/sendMessage",
                           json={"chat_id": self.chat, "text": text[:4000]}, timeout=5)
-        except Exception as e:  # alerts must never break the engine
-            print("telegram failed:", e)
+        except Exception as e:  # alerts must never break the engine; the token never goes to the console
+            print("telegram failed:", str(e).replace(self.tok, "<token>"))

@@ -37,16 +37,37 @@ def run_replay(provider, cfg: Cfg, day: date, notifier: Notifier | None = None, 
     return eng.finish(end)
 
 
-def run_live(cfg: Cfg, day: date, poll_s: int = 5):
-    prov = SchwabProvider(cfg)
-    n = Notifier()
+LIVE_DEADLINE = "16:00"     # hard stop, open positions or not; finish() then reports anything it could not price
+
+
+def live_day(arg: str | None, today: date) -> date:
+    """`live` trades today only, in New York time: no --date means today, any other date is refused."""
+    if arg is None:
+        return today
+    day = date.fromisoformat(arg)
+    if day != today:
+        raise ValueError(f"live trades today only ({today} ET), not {arg}")
+    return day
+
+
+def run_live(cfg: Cfg, day: date, poll_s: int = 5, *, provider=None, notifier=None, clock=None, sleep=time.sleep,
+             stop=None):
+    clock = clock or (lambda: pd.Timestamp.now(tz=ET))
+    prov = SchwabProvider(cfg) if provider is None else provider
+    n = Notifier() if notifier is None else notifier
     cards = load_watchlist(cfg, day)
     j = Journal(cfg.data_dir, day, "paper_live")
     eng = Engine(cfg, prov, PaperBroker(cfg), j, n)
     armed = False
     while True:
-        now = pd.Timestamp.now(tz=ET)
+        if stop is not None and stop.is_set():      # /stop from the Telegram bot
+            break
+        now = clock()
         hm = now.strftime("%H:%M")
+        if hm >= LIVE_DEADLINE:
+            j.log("deadline", at=hm, open=len(eng.broker.positions))
+            n.send(f"DEADLINE {LIVE_DEADLINE} ET: stopping with {len(eng.broker.positions)} position(s) open")
+            break
         if hm >= "09:25" and not armed:
             eng.arm(cards, now)
             armed = True
@@ -58,15 +79,15 @@ def run_live(cfg: Cfg, day: date, poll_s: int = 5):
                 print("poll failed, retrying in", poll_s, "s:", e)
         if hm > cfg.flat_all and not eng.broker.positions:
             break
-        time.sleep(poll_s)
-    out = eng.finish(pd.Timestamp.now(tz=ET))
+        sleep(poll_s)
+    out = eng.finish(clock())
     n.send(f"Session done: {out['trades']} trades, paper P&L ${out['pnl']}, {out['open']} unpriced open")
     return out
 
 
 def main():
     ap = argparse.ArgumentParser(prog="pocket", description="Pocket Strategy 0DTE (paper)")
-    ap.add_argument("cmd", choices=["scan", "live", "replay", "selftest"])
+    ap.add_argument("cmd", choices=["scan", "live", "replay", "selftest", "bot"])
     ap.add_argument("--date", help="trading day YYYY-MM-DD (scan/live: the day being traded)")
     ap.add_argument("--config")
     ap.add_argument("--csv-dir")
@@ -88,7 +109,14 @@ def main():
         n.send(f"POCKET WATCHLIST for {day}\n\n" + "\n\n".join(card_text(c) for c in cards) if cards else "No pockets passed filters")
         print("saved", f)
     elif a.cmd == "live":
+        try:
+            day = live_day(a.date, pd.Timestamp.now(tz=ET).date())
+        except ValueError as e:
+            ap.error(str(e))
         run_live(cfg, day)
+    elif a.cmd == "bot":
+        from .bot import run_bot
+        run_bot(cfg)
     elif a.cmd == "replay":
         prov = CsvProvider(a.csv_dir, cfg.universe + [cfg.benchmark], cfg)
         print(json.dumps(run_replay(prov, cfg, day), indent=2, default=str))

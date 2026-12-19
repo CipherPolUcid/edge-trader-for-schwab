@@ -1,5 +1,6 @@
 from __future__ import annotations
 import math
+from collections import Counter
 from dataclasses import dataclass
 from .config import Cfg
 
@@ -11,7 +12,7 @@ class OptQuote:
     right: str            # "C" | "P"
     bid: float
     ask: float
-    delta: float
+    delta: float | None   # None when Schwab sent none: unknown, never 0
     volume: int = 0
     oi: int = 0
 
@@ -52,22 +53,34 @@ def bs(spot: float, k: float, t_years: float, iv: float, right: str):
 
 def select(chain: list[OptQuote], sgn: int, cfg: Cfg) -> tuple[OptQuote | None, str]:
     right = "C" if sgn > 0 else "P"
-    pool = [o for o in chain if o.right == right and o.ask > 0 and o.bid > 0]
+    pool = [o for o in chain if o.right == right]
     if not pool:
-        return None, "no quotes for 0DTE chain"
+        return None, "no contracts on this side of the chain"
+    why = Counter()
     ok = []
     for o in pool:
-        dl = abs(o.delta)
-        if not (cfg.delta_lo <= dl <= cfg.delta_hi):
+        if o.bid <= 0 or o.ask <= 0:
+            why["no bid or ask"] += 1
+            continue
+        if o.delta is None or o.delta != o.delta:          # missing or NaN: unknown, never 0
+            why["missing delta"] += 1
+            continue
+        if not (cfg.delta_lo <= abs(o.delta) <= cfg.delta_hi):
+            why["delta out of range"] += 1
+            continue
+        if o.mid < cfg.min_premium:
+            why["premium below min"] += 1
             continue
         pct = o.spread / max(o.mid, 0.01) * 100
         if pct > cfg.max_spread_pct and o.spread > cfg.spread_floor_abs:
+            why["spread too wide"] += 1
             continue
         if o.oi < cfg.min_oi and o.volume < cfg.min_opt_volume:
+            why["no liquidity"] += 1
             continue
         ok.append(o)
     if not ok:
-        return None, "no contract passes delta/spread/liquidity filters"
+        return None, f"0 of {len(pool)} contracts pass: " + ", ".join(f"{n} {k}" for k, n in why.items())
     best = min(ok, key=lambda o: abs(abs(o.delta) - cfg.delta_target))
     return best, "ok"
 

@@ -69,7 +69,6 @@ class Engine:
             df = self.p.intraday(sym, now)
             if df is None or df.empty or regular(df).empty or df.index[-1] == st.last_bar:
                 continue
-            st.last_bar = df.index[-1]
             sigs = []
             for s in (c.long, c.short):
                 if s:
@@ -82,8 +81,18 @@ class Engine:
                 self.j.log("skip", sym=sym, reason="both directions triggered")
             elif good:
                 cands.append(good[0])
+            st.last_bar = df.index[-1]      # seen only once evaluated: a failed entry retries this bar
         for sg in sorted(cands, key=lambda x: -x.rank):
-            self._enter(sg, now)
+            try:
+                self._enter(sg, now)
+            except Exception as e:
+                st = self.state[sg.sym]
+                st.last_bar = None          # the same bar is evaluated again on the next poll
+                st.entry_errors += 1
+                self.j.log("entry_error", sym=sg.sym, error=str(e), attempt=st.entry_errors)
+                if st.entry_errors >= 3:
+                    st.done = True
+                    self.j.log("entry_gave_up", sym=sg.sym, attempts=st.entry_errors)
             if not self.risk.allows(len(self.broker.positions))[0]:
                 break
 

@@ -31,6 +31,11 @@ def _f(x, default=0.0) -> float:
         return default
 
 
+def _delta(x) -> float | None:
+    v = _f(x, float("nan"))
+    return None if v != v else v        # missing or NaN stays unknown, never 0
+
+
 def _json(r) -> dict:
     # a 429 or 401 must not read as an empty market: the caller sees the error, not a quiet tape
     if r.status_code != 200:
@@ -43,10 +48,12 @@ class SchwabProvider:
 
     def __init__(self, cfg: Cfg):
         from companion import schwab as sw
-        allowed = frozenset(sw._ALLOWED | {"option_chains", "option_expiration_chain"})
+        allowed = frozenset(sw._ALLOWED | {"option_chains"})
         self.c = sw.make_client(allowed)
         self.cfg = cfg
         self._cache: dict = {}
+        self._fetched: dict = {}     # (sym, minute) -> price-history calls made this minute
+        self._stale: dict = {}       # (sym, minute) -> last view that was missing the bar that just closed
 
     def daily_bars(self, sym: str, n: int, day) -> pd.DataFrame:
         r = self.c.price_history(sym, periodType="year", period=1, frequencyType="daily", frequency=1)
@@ -57,13 +64,20 @@ class SchwabProvider:
         key = (sym, now.strftime("%Y%m%d%H%M"))
         if key in self._cache:
             return self._cache[key]
+        calls = self._fetched.get(key, 0)
+        if calls > 3:               # hard cap: one call and three refetches per symbol per minute
+            return self._stale[key]
         r = self.c.price_history(sym, periodType="day", period=1, frequencyType="minute", frequency=1,
                                  needExtendedHoursData=True)
+        self._fetched[key] = calls + 1
         df = _candles_to_df(_json(r), intraday=True)
         df = df[df.index.date == now.date()]
         df = df[df.index + pd.Timedelta(minutes=1) <= now]
-        self._cache = {k: v for k, v in self._cache.items() if k[1] == key[1]}
-        self._cache[key] = df
+        if len(df) and df.index[-1] == now.floor("min") - pd.Timedelta(minutes=1):
+            self._cache = {k: v for k, v in self._cache.items() if k[1] == key[1]}
+            self._cache[key] = df
+        else:
+            self._stale[key] = df   # the bar that just closed is not in yet: the next poll fetches again
         return df
 
     def chain(self, sym: str, now: pd.Timestamp, spot: float) -> list[OptQuote]:
@@ -77,7 +91,7 @@ class SchwabProvider:
                 for _k, lst in strikes.items():
                     for o in lst:
                         out.append(OptQuote(o["symbol"], _f(o.get("strikePrice")), right, _f(o.get("bid")), _f(o.get("ask")),
-                                            _f(o.get("delta")), int(_f(o.get("totalVolume"))), int(_f(o.get("openInterest")))))
+                                            _delta(o.get("delta")), int(_f(o.get("totalVolume"))), int(_f(o.get("openInterest")))))
         return out
 
     def option_quote(self, contract: str, now, spot: float) -> OptQuote | None:
@@ -86,7 +100,7 @@ class SchwabProvider:
         if not q or q.get("bidPrice") is None:
             return None     # unknown, not zero: a zero bid would trip the premium stop
         _, _, right, k = parse_occ(contract)
-        return OptQuote(contract, k, right, _f(q.get("bidPrice")), _f(q.get("askPrice")), _f(q.get("delta")))
+        return OptQuote(contract, k, right, _f(q.get("bidPrice")), _f(q.get("askPrice")), _delta(q.get("delta")))
 
     def flow(self, sym: str, now) -> float | None:
         return None      # hook: call/put ask-side volume ratio from your own chain polling

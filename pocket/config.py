@@ -43,6 +43,7 @@ class Cfg:
     delta_lo: float = 0.35
     delta_hi: float = 0.55
     delta_target: float = 0.45
+    min_premium: float = 0.15                 # mid below this is too cheap to fill and size sensibly
     max_spread_pct: float = 5.0
     spread_floor_abs: float = 0.03            # pennies-wide cheap contracts pass even when the % is wide
     min_oi: int = 100

@@ -81,6 +81,7 @@ Re-check pre-market data for each armed name. Drop a side if pre-market price ha
 - Same-day expiry only. Names without a 0DTE chain are skipped and logged.
 - Calls for longs, puts for shorts, delta 0.35-0.55, target 0.45.
 - Spread must be at most 5% of the mid or at most $0.03 (the absolute floor covers pennies-wide cheap contracts). Require open interest >= 100 or volume >= 50.
+- Mid must be at least $0.15 (`Cfg.min_premium`). A missing delta is a rejection, never a zero; the journal's `skip` line gives the counts.
 - Limit price is mid plus the larger of $0.02 and a quarter of the spread, capped at the ask.
 - Contracts = risk dollars / (premium x 100 x premium-stop fraction). Default risk is 0.75% of equity, with a 40% premium stop.
 
@@ -102,7 +103,7 @@ Not implemented in v1: a 5-minute EMA9 exit, scale-outs, and holding past 11:00.
 
 - Daily loss limit of 2R, a halt after 2 consecutive losses, and a 2-trade cap.
 - Every evaluation, skip, entry and exit is written to `pocket_data/journal/<date>_<tag>.jsonl` with reasons.
-- Telegram alerts if `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are in `.env`.
+- Telegram alerts if `EDGE_TELEGRAM_TOKEN` and `EDGE_TELEGRAM_CHAT` are in `.env` (the same names `companion/watch` uses).
 
 ## 5. Setup
 
@@ -119,7 +120,7 @@ python -m pocket live               # run before 09:25 ET on the trading day (pa
 ```
 
 Notes on Schwab behavior:
-- The repo avoids the streamer on purpose (Schwab allows one per user), so `SchwabProvider` polls REST. Live mode polls every 5 seconds. With about 6 symbols that is roughly 70 price-history calls a minute, so keep the watchlist small.
+- The repo avoids the streamer on purpose (Schwab allows one per user), so `SchwabProvider` polls REST. Live mode polls every 5 seconds. Load is about 6 price-history calls a minute plus one quote per open position every 5 seconds, so keep the watchlist small.
 - Candle and chain field names follow `schwabdev` 4.0.0. If your version differs, adjust `_candles_to_df` and `SchwabProvider.chain` in `providers.py`.
 - Schwab only lists same-day expiries for some names. SPY, QQQ and IWM are the safest.
 

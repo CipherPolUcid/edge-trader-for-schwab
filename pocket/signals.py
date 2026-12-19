@@ -11,6 +11,7 @@ class SymState:
     broke_vol: float = 0.0
     last_bar: pd.Timestamp | None = None
     done: bool = False
+    entry_errors: int = 0
 
 
 @dataclass
