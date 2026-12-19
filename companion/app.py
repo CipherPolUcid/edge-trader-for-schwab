@@ -68,16 +68,29 @@ if DEMO:      # the ticket plans on invented quotes and an invented option chain
     trader.quote, trader.expirations, trader.chain = _demo.demo_quote, _demo.demo_expirations, _demo.demo_chain
 
 
+def _pocket_bot_start():
+    """Starts the pocket Telegram commands as their own process, if pocket is set up (see pocket.launch_argv)."""
+    try:
+        from pocket import launch_argv
+    except ImportError:          # pocket is optional, like the feature packages
+        return None
+    argv = launch_argv(DEMO)
+    return subprocess.Popen(argv, cwd=str(Path(__file__).resolve().parent.parent)) if argv else None
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     trader.arm(False, reason="startup")   # arming never survives a restart
     poller.start()
+    pocket_bot = _pocket_bot_start()
     if not DEMO:
         import threading
         from . import update_check
         threading.Thread(target=lambda: UPDATE.update({"info": update_check.check()}), daemon=True).start()
     yield
     poller.stop()
+    if pocket_bot is not None:
+        pocket_bot.terminate()
     for fn in getattr(app.state, "on_stop", []):      # optional features say goodbye (watch: "alerts are off")
         try:
             fn()
