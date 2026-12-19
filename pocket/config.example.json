@@ -1,0 +1,8 @@
+{
+  "universe": ["SPY", "QQQ", "IWM", "AAPL", "NVDA", "TSLA", "AMZN", "META", "MSFT", "PLTR"],
+  "exclude": [],
+  "equity": 25000,
+  "risk_pct": 0.75,
+  "min_confirms": 4,
+  "trail_k": 3.0
+}
